@@ -1416,7 +1416,6 @@ function stopCallStreams(){if(callStream){callStream.getTracks().forEach(t=>t.st
 
 async function startCall(name,opts){
   const c=chatFor(activeChatId);
-  if(needPerm(opts.video?'camera':'mic'))return;
   callType=opts.video?'video':'audio';
   callSec=0;muted=false;
   document.getElementById('callName').textContent=c?c.name:name;
@@ -1427,7 +1426,8 @@ async function startCall(name,opts){
   document.getElementById('callNote').textContent='';
   ov().classList.add('active');
   renderCallActions();
-  startRing();
+  startRing();   // рингтон звучит сразу, даже если микрофон ещё не разрешён
+  if(needPerm(opts.video?'camera':'mic'))return; // открывает панель разрешений, рингтон продолжается
   try{
     callStream=await navigator.mediaDevices.getUserMedia({video:callType==='video',audio:true});
     if(callType==='video'){const sv=document.getElementById('callSelf');sv.srcObject=callStream;await sv.play()}
