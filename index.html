@@ -1157,22 +1157,24 @@ function addNewContact(){
   const err=document.getElementById('ncError');
   const q=(inp&&inp.value||'').trim();
   if(!q){if(err)err.textContent='Введите @юзернейм или email';return}
-  const users=getUsers();
   const query=q.replace(/^@/,'').toLowerCase();
+  // search in ALL registered (accounts + community members), like the Chats "people" search
+  const all=allRegisteredUsers(true);
   let acc=null;
-  if(query.includes('@')&&!query.startsWith('@')){
-    // email
-    acc=users[query]||Object.values(users).find(u=>u.email&&u.email.toLowerCase()===query)||null;
+  if(query.includes('@')){
+    acc=all.find(u=>u.email&&u.email.toLowerCase()===query)||null;
   } else {
-    // @username
-    for(const k in users){if(users[k].user&&users[k].user.toLowerCase()===query){acc=users[k];break}}
-    if(!acc)acc=users[query]||Object.values(users).find(u=>u.email&&u.email.toLowerCase()===query)||null;
+    acc=all.find(u=>u.user&&u.user.toLowerCase()===query)||all.find(u=>u.email&&u.email.toLowerCase()===query)||null;
   }
   if(!acc){if(err)err.textContent='Пользователь не найден в LAIKGEMS';return}
+  const targetEmail=String(acc.email||'').toLowerCase();
+  // ensure the user exists in the local registry so the chat/contact work
+  const users=getUsers();
+  if(!users[targetEmail]){saveUser(targetEmail,{name:acc.name,email:targetEmail,user:acc.user||'',bio:'',pic:acc.pic||'',created:Date.now()});}
   // add to my contacts then open chat
-  if(!isMyContact(acc.email))toggleMyContact(acc.email);
+  if(!isMyContact(targetEmail))toggleMyContact(targetEmail);
   toggleNewContact('close');
-  openChat('u_'+encodeURIComponent(String(acc.email).toLowerCase()));
+  openChat('u_'+encodeURIComponent(targetEmail));
   renderContacts&&renderContacts();
   renderProfileMini&&renderProfileMini();
   toast('Контакт добавлен: '+acc.name+(acc.user?(' (@'+acc.user+')'):''));
