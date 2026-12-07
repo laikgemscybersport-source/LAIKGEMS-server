@@ -429,6 +429,20 @@
   </div>
 </div>
 
+<!-- ===== NEW CONTACT ===== -->
+<div class="pop" id="pop-newcontact">
+  <div class="pop-head"><h3>Новый контакт</h3><button class="back-btn" onclick="toggleNewContact('close')">✕</button></div>
+  <div class="pop-scroll">
+    <p style="color:var(--text2);font-size:13px;line-height:1.5;margin:0 0 12px">Введите @юзернейм или email зарегистрированного пользователя LAIKGEMS. Если найдём — добавим в контакты и откроем чат.</p>
+    <input class="lf-in" id="ncInput" placeholder="@username или email" autocomplete="off">
+    <div id="ncError" style="color:var(--red);font-size:12px;margin:6px 0 0"></div>
+    <div style="display:flex;gap:10px;margin-top:12px">
+      <button class="big-btn" style="flex:1;background:var(--panel2);color:var(--text)" onclick="toggleNewContact('close')">Отмена</button>
+      <button class="big-btn" style="flex:1" onclick="addNewContact()">Добавить ↵</button>
+    </div>
+  </div>
+</div>
+
 <!-- ===== CALL OVERLAY ===== -->
 <div id="callOverlay">
   <video id="remoteVideo" autoplay playsinline muted></video>
@@ -1133,7 +1147,36 @@ const ATT=[
 ];
 function rebuildAttach(){document.getElementById('attachBar').innerHTML=ATT.map(a=>`<div class="attach-item" onclick="${a.fn}"><span class="ai">${a.i}</span>${a.l}</div>`).join('')}
 function toggleAttach(force){const p=document.getElementById('pop-attach');const cur=p.classList.contains('active');if(force==='close')p.classList.remove('active');else p.classList.toggle('active')}
-function newChat(){openPopupMsg('Выберите контакт из списка Чаты — создание нового чата (демо). В полноценной версии здесь выбор контакта.')}
+function toggleNewContact(force){const p=document.getElementById('pop-newcontact');if(force==='close')p.classList.remove('active');else{p.classList.toggle('active');if(p.classList.contains('active')){const i=document.getElementById('ncInput');if(i){i.value='';i.focus()}const e=document.getElementById('ncError');if(e)e.textContent=''}}}
+function newChat(){
+  // Карандаш: добавить нового контакта по @юзернейму или email
+  toggleNewContact('open');
+}
+function addNewContact(){
+  const inp=document.getElementById('ncInput');
+  const err=document.getElementById('ncError');
+  const q=(inp&&inp.value||'').trim();
+  if(!q){if(err)err.textContent='Введите @юзернейм или email';return}
+  const users=getUsers();
+  const query=q.replace(/^@/,'').toLowerCase();
+  let acc=null;
+  if(query.includes('@')&&!query.startsWith('@')){
+    // email
+    acc=users[query]||Object.values(users).find(u=>u.email&&u.email.toLowerCase()===query)||null;
+  } else {
+    // @username
+    for(const k in users){if(users[k].user&&users[k].user.toLowerCase()===query){acc=users[k];break}}
+    if(!acc)acc=users[query]||Object.values(users).find(u=>u.email&&u.email.toLowerCase()===query)||null;
+  }
+  if(!acc){if(err)err.textContent='Пользователь не найден в LAIKGEMS';return}
+  // add to my contacts then open chat
+  if(!isMyContact(acc.email))toggleMyContact(acc.email);
+  toggleNewContact('close');
+  openChat('u_'+encodeURIComponent(String(acc.email).toLowerCase()));
+  renderContacts&&renderContacts();
+  renderProfileMini&&renderProfileMini();
+  toast('Контакт добавлен: '+acc.name+(acc.user?(' (@'+acc.user+')'):''));
+}
 function openPopupMsg(msg){toast(msg)}
 let toastT;
 function toast(msg){const t=document.getElementById('toast');t.textContent=msg;t.classList.add('show');clearTimeout(toastT);toastT=setTimeout(()=>t.classList.remove('show'),2600)}
