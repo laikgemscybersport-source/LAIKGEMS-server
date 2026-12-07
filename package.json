@@ -1,0 +1,14 @@
+{
+  "name": "laikgems-server",
+  "version": "1.0.0",
+  "description": "LAIKGEMS messenger backend — Node.js (no dependencies), JSON DB.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=16"
+  },
+  "license": "UNLICENSED",
+  "private": true
+}
