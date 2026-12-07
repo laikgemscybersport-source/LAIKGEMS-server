@@ -313,7 +313,7 @@
     <div class="setting-row"><div class="set-icon" style="background:rgba(56,208,111,.15)">🔊</div><div style="flex:1"><div style="font-weight:600">Проверка микрофона</div><div style="font-size:12px;color:var(--text2)">Тест и наушников тоже</div></div><button class="icon-btn" onclick="testPeriph()">▶</button></div>
     <div class="setting-row"><div class="set-icon" style="background:rgba(56,208,111,.15)">🔔</div><div style="flex:1"><div style="font-weight:600">Уведомления</div><div style="font-size:12px;color:var(--text2)" id="notifState">выкл</div></div><button class="toggle on" id="notifToggle" onclick="toggleNotifs(this)"></button></div>
     <div class="setting-row"><div class="set-icon" style="background:rgba(240,89,156,.15)">📅</div><div style="flex:1"><div style="font-weight:600">Мероприятия</div><div style="font-size:12px;color:var(--text2)">Создать событие и поделиться</div></div><button class="icon-btn" onclick="openEventPopup()">📅</button></div>
-    <div class="setting-row"><div class="set-icon" style="background:rgba(246,80,80,.15)">🚪</div><div style="flex:1;font-weight:600" onclick="showScreen('scr-chats')">Выйти из профиля</div></div>
+    <div class="setting-row" onclick="logout()"><div class="set-icon" style="background:rgba(246,80,80,.15)">🚪</div><div style="flex:1;font-weight:600">Выйти из профиля</div></div>
     <div class="navbar">
       <button class="nav-item" data-nav="chats" onclick="showScreen('scr-chats')"><span class="ni">💬</span>Чаты</button>
       <button class="nav-item" data-nav="contacts" onclick="showScreen('scr-contacts')"><span class="ni">👥</span>Контакты</button>
@@ -1994,6 +1994,20 @@ function finishLogin(){
   toast('Добро пожаловать, '+currentUser.name+' '+emojiHi());
   // Ask for notification permission once if the user hasn't decided yet.
   autoRequestNotifs();
+}
+function logout(){
+  // called from «Выйти из профиля»
+  if(serverEnabled()&&serverToken){
+    // notify backend to invalidate session (best-effort, then clear locally anyway)
+    try{ fetch(API_ORIGIN+'/api/logout',{method:'POST',headers:{'Authorization':'Bearer '+serverToken, 'Content-Type':'application/json'},body:'{}'}).catch(()=>{}); }catch(e){}
+  }
+  currentUser=null;
+  serverToken=null;
+  const keys=['neon_user','neon_token'];
+  try{ keys.forEach(k=>localStorage.removeItem(k)); }catch(e){}
+  const l=document.getElementById('login');if(l)l.classList.add('active');
+  const name=document.getElementById('regName');if(name)name.focus&&name.focus();
+  toast('Вы вышли из профиля');
 }
 function emojiHi(){return '👋'}
 function renderAvatar(){
