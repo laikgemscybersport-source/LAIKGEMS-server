@@ -2507,6 +2507,159 @@ if(!loadSession()){
 // АВТОПОКАЗ ПАНЕЛИ РАЗРЕШЕНИЙ при первом входе (только HTTPS)
 tryAutoOpenPerms();
 
+// ============ REAL WEBRTC CALLS (P2P between two users) ============
+// Natalya <-> LAIKGEMS: one calls (offer), the other answers (answer),
+// each uses their own camera/mic; signaling via /api/call/* on the server.
+let pc=null;             // RTCPeerConnection
+let localStream=null;    // this device's mic/cam
+let callPeer=null;       // peer email
+let callOffer=null;      // pending offer (incoming)
+let incomingCall=null;   // {from, video}
+let callPollTimer=null;
+let callSelfVideo=null, callRemoteVideo=null;
+
+const RTC_CONFIG={iceServers:[{urls:'stun:stun.l.google.com:19302'},{urls:'stun:stun1.l.google.com:19302'}]};
+
+function rtcSupported(){ return !!window.RTCPeerConnection && serverEnabled() && !!serverToken; }
+function meEmail(){ return currentUser&&currentUser.email?String(currentUser.email).toLowerCase():''; }
+
+function rtcSignalingOk(peer){
+  if(!rtcSupported()){ toast('Реальные звонки требуют подключённый сервер (https). Соедините устройства с одним сервером.'); return false; }
+  return true;
+}
+
+async function rtcSend(peer,type,payload){
+  await fetch(API_ORIGIN+'/api/call/send',{method:'POST',headers:Object.assign(serverAuthHdr(),{'Content-Type':'application/json'}),body:JSON.stringify({to:peer,type,payload})});
+}
+
+// +++ Incoming call UI + helpers (built into the same overlay) +++
+function showCallIncomingUI(callerName,video){
+  incomingCall={from:callPeer, video:!!video};
+  document.getElementById('callName').textContent=callerName||'Входящий звонок';
+  document.getElementById('callState').textContent=(video?'Видео-':'Аудио-')+'звонок…';
+  document.getElementById('callSelf').style.display='none';
+  document.getElementById('remoteVideo').style.display='none';
+  document.getElementById('callNote').textContent='📲 Входящий вызов';
+  ov().classList.add('active');
+  const el=document.getElementById('callActions');
+  el.innerHTML=`<div class="c-btn accept pulse" onclick="acceptCall()"><span style="font-size:22px">📞</span><span class="lbl">Ответить</span></div>
+    <div class="c-btn hang" onclick="declineCall()"><span style="font-size:22px">✖</span><span class="lbl">Отклонить</span></div>`;
+  startRing();
+}
+async function acceptCall(){
+  if(!incomingCall)return;
+  stopRing();
+  const video=incomingCall.video;
+  const peer=incomingCall.from;
+  incomingCall=null;
+  callType=video?'video':'audio';
+  await startRtc(video,peer,false);
+}
+function declineCall(){
+  stopRing();
+  if(incomingCall&&callPeer)rtcSend(callPeer,'hangup',{});
+  const was=incomingCall;incomingCall=null;
+  ov().classList.remove('active');
+  toast('Вызов отклонён');
+}
+
+async function startRtc(video,peer,isCaller){
+  if(!rtcSignalingOk(peer)){return}
+  callPeer=peer; callType=video?'video':'audio'; callSec=0; muted=false;
+  callRemoteVideo=document.getElementById('remoteVideo');
+  callSelfVideo=document.getElementById('callSelf');
+  callRemoteVideo.style.display='block';
+  document.getElementById('callSelf').style.display=video?'block':'none';
+  pc=new RTCPeerConnection(RTC_CONFIG);
+  pc.onicecandidate=ev=>{ if(ev.candidate) rtcSend(peer,'ice',ev.candidate.toJSON()); };
+  pc.ontrack=ev=>{ callRemoteVideo.srcObject=ev.streams[0]; callRemoteVideo.play(); };
+  pc.onconnectionstatechange=()=>{ if(pc&&['failed','disconnected','closed'].includes(pc.connectionState)){ /* will exit via idle */ } };
+  try{ localStream=await navigator.mediaDevices.getUserMedia({video,audio:true}); }catch(e){
+    document.getElementById('callState').textContent='Разрешите доступ к '+(video?'камере': 'микрофону');
+    document.getElementById('callNote').textContent='В настройках сайта/браузера разрешите доступ и позвоните снова.';
+    stopRtcLocal(); return;
+  }
+  localStream.getTracks().forEach(t=>pc.addTrack(t,localStream));
+  if(callSelfVideo&&video){ callSelfVideo.srcObject=localStream; callSelfVideo.play(); }
+  if(isCaller){
+    const offer=await pc.createOffer(); await pc.setLocalDescription(offer);
+    rtcSend(peer,'offer',{sdp:offer.sdp,type:offer.type,video});
+    document.getElementById('callState').textContent=(video?'Видео-':'Аудио-')+'звонок — ждём ответа…';
+  }else{
+    // answer was triggered by acceptCall -> offer already applied
+    if(callOffer){ await pc.setRemoteDescription(new RTCSessionDescription(callOffer)); callOffer=null;
+      const ans=await pc.createAnswer(); await pc.setLocalDescription(ans); rtcSend(peer,'answer',{sdp:ans.sdp,type:ans.type}); }
+  }
+  document.getElementById('callState').textContent='Соединяем…';
+}
+
+function stopRtcLocal(){ try{ if(localStream)localStream.getTracks().forEach(t=>t.stop()); }catch(e){} try{ if(pc)pc.close(); }catch(e){} localStream=null; pc=null; }
+function rtcHangup(){
+  if(callPeer)rtcSend(callPeer,'hangup',{});
+  stopRtcLocal();
+  clearInterval(callPollTimer); callPollTimer=null;
+  ov().classList.remove('active'); stopRing();
+  toast('Звонок завершён');
+}
+
+// polling signals from server while in a call (or waiting)
+function startCallPoll(){
+  clearInterval(callPollTimer);
+  callPollTimer=setInterval(async ()=>{
+    if(!callPeer)return;
+    const since = callPollSince = callPollSince||0;
+    try{
+      const r=await fetch(API_ORIGIN+'/api/call/poll?with='+encodeURIComponent(callPeer)+'&since='+since,{headers:serverAuthHdr()});
+      const j=await r.json(); callPollSince=j.now;
+      (j.messages||[]).forEach(m=>handleSignal(m));
+    }catch(e){}
+  },1200);
+}
+let callPollSince=0;
+function handleSignal(m){
+  if(!pc)return;
+  try{
+    if(m.type==='answer'&&pc.signalingState==='have-local-offer'){ pc.setRemoteDescription(new RTCSessionDescription(m.payload)); document.getElementById('callState').textContent='В звонке'; callTimerInt=setInterval(()=>{callSec++;document.getElementById('callTimer').textContent=Math.floor(callSec/60)+':'+String(callSec%60).padStart(2,'0')},1000); }
+    else if(m.type==='ice'&&pc.remoteDescription){ pc.addIceCandidate(new RTCIceCandidate(m.payload)).catch(()=>{}); }
+    else if(m.type==='hangup'){ rtcHangup(); }
+  }catch(e){}
+}
+// register 'incoming call' + 'poll' watchers (loop for receiving calls)
+function startIncomingWatcher(){
+  setInterval(async ()=>{
+    if(!rtcSupported()||!currentUser||!currentUser.email)return;
+    if(pc||incomingCall)return; // already busy
+    const me=meEmail();
+    // poll for offers addressed to me from any known user (scan seeded/contacts)
+    const candidates = Object.values(getUsers()).filter(u=>u.email&&u.email.toLowerCase()!==me);
+    for(const u of candidates){
+      try{
+        const r=await fetch(API_ORIGIN+'/api/call/poll?with='+encodeURIComponent(u.email)+'&since='+(callPollSince||0),{headers:serverAuthHdr()});
+        const j=await r.json(); callPollSince=Math.max(callPollSince,j.now||0);
+        for(const m of (j.messages||[])){
+          if(m.type==='offer'&&m.to===me){ callPeer=u.email; callOffer={sdp:m.payload.sdp,type:m.payload.type}; showCallIncomingUI(u.name,!!m.payload.video); break; }
+        }
+        if(incomingCall)break;
+      }catch(e){}
+    }
+  },1500);
+}
+// switch: real WebRTC call buttons instead of the simulation
+function realStartCall(video){
+  const c=chatFor(activeChatId);
+  const peer=c&&c.email?c.email:null;
+  if(!peer){toast('Не удалось определить собеседника');return}
+  if(!rtcSignalingOk(peer))return;
+  callPeer=peer;
+  startRtc(video,peer,true);
+  startCallPoll(); startIncomingWatcher();
+}
+// patch callAudio/callVideo to use real calls, keeping group calls as-is
+const __origCallAudio=callAudio, __origCallVideo=callVideo;
+callAudio=async function(){ if(rtcSupported()&&chatFor(activeChatId)&&chatFor(activeChatId).email) return realStartCall(false); return __origCallAudio(); };
+callVideo=async function(){ if(rtcSupported()&&chatFor(activeChatId)&&chatFor(activeChatId).email) return realStartCall(true); return __origCallVideo(); };
+startIncomingWatcher();
+
 </script>
 </body>
 </html>

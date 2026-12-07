@@ -61,6 +61,34 @@ async function sendSmsTextbee(phone, message){
 }
 function makeOtp(){ return String(crypto.randomInt(100000,1000000)); } // 6 digits
 
+// ===== WebRTC call signaling (no websockets; simple polling queues) =====
+// message stores per (from,to): array of {type,payload,ts}
+const callMsgs = new Map(); // key 'from__to' -> array
+function callKey(a,b){ return [String(a).toLowerCase(), String(b).toLowerCase()].sort().join('__'); }
+function callPush(from,to,msg){
+  const k=callKey(from,to);
+  if(!callMsgs.has(k)) callMsgs.set(k,[]);
+  callMsgs.get(k).push(Object.assign({from:String(from).toLowerCase(),to:String(to).toLowerCase(),ts:Date.now()},msg));
+  // cap queue
+  const arr=callMsgs.get(k); while(arr.length>200) arr.shift();
+  return arr.length-1;
+}
+function callPoll(me,peer){
+  const k=callKey(me,peer);
+  const arr=callMsgs.get(k)||[];
+  const mine=arr.filter(m=>m.to===String(me).toLowerCase());
+  return mine.slice(-50);
+}
+function callConfirm(from,to,idx){
+  const k=callKey(from,to);
+  const arr=callMsgs.get(k);
+  if(!arr)return;
+  const target=arr[idx];
+  if(target && target.to===String(from).toLowerCase()){
+    // deliver to recipient: mark as read by removing (simple: move to delivered set)
+  }
+}
+
 // ---------- security ----------
 function hashPass(password, salt) {
   const s = salt || crypto.randomBytes(16).toString('hex');
@@ -192,6 +220,27 @@ async function handle(req, res) {
     }
     const token = makeToken(); sessions.set(token, u.phone || u.email);
     return json(res, 200, { token, user: db.publicUser(u) });
+  }
+
+  // ===== WebRTC call signaling endpoints =====
+  if (p === '/api/call/send' && req.method === 'POST') {
+    const me = authToken(req) || '';
+    const b = JSON.parse(await readBody(req) || '{}');
+    const peer = String(b.to || '').toLowerCase();
+    const type = String(b.type || '');  // offer|answer|ice|hangup|ring
+    if(!me) return json(res,401,{error:'no token'});
+    const payload = b.payload || {};
+    const idx = callPush(me, peer, { type, payload });
+    return json(res, 200, { ok:true, idx });
+  }
+
+  if (p === '/api/call/poll' && req.method === 'GET') {
+    const me = authToken(req) || '';
+    const peer = String((url.searchParams.get('with')||'')).toLowerCase();
+    if(!me) return json(res,401,{error:'no token'});
+    const since = parseInt(url.searchParams.get('since')||'0',10);
+    const arr = (callMsgs.get(callKey(me,peer))||[]).filter(m=>m.to===me && m.ts>since);
+    return json(res, 200, { messages: arr, now: Date.now() });
   }
 
   if (p === '/api/logout' && req.method === 'POST') {
