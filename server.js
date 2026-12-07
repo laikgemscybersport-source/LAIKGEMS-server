@@ -26,6 +26,41 @@ const MIME = {
   '.ico': 'image/x-icon',
 };
 
+// Minimal .env loader (no external deps). Reads server/.env if present.
+(function loadEnv(){
+  try{
+    const envPath = path.join(__dirname, '.env');
+    if (!fs.existsSync(envPath)) return;
+    fs.readFileSync(envPath, 'utf8').split(/\r?\n/).forEach(line=>{
+      line=line.trim(); if(!line||line.startsWith('#'))return;
+      const i=line.indexOf('='); if(i<=0)return;
+      const k=line.slice(0,i).trim(); const v=line.slice(i+1).trim();
+      if(k&&process.env[k]===undefined) process.env[k]=v.replace(/^["']|["']$/g,'');
+    });
+  }catch(e){}
+})();
+
+const TEXTBEE_API_KEY = process.env.TEXTBEE_API_KEY || '';
+const TEXTBEE_BASE = process.env.TEXTBEE_BASE || 'https://api.textbee.dev/api/v1';
+const OTP_TTL_MS = 10*60*1000; // 10 minutes
+const OTP_COOLDOWN_MS = 60*1000; // 1 minute between sends to same number
+
+// OTP store: phone -> { code, expiresAt, lastSentAt }
+const otpStore = new Map();
+
+async function sendSmsTextbee(phone, message){
+  if(!TEXTBEE_API_KEY){ throw new Error('TEXTBEE_API_KEY не задан на сервере'); }
+  const res = await fetch(TEXTBEE_BASE+'/gateway/send-sms', {
+    method:'POST',
+    headers:{ 'Content-Type':'application/json', 'x-api-key':TEXTBEE_API_KEY },
+    body: JSON.stringify({ recipients:[phone], message })
+  });
+  const txt = await res.text();
+  if(!res.ok) throw new Error('TextBee ' + res.status + ': ' + txt.slice(0,200));
+  return txt;
+}
+function makeOtp(){ return String(crypto.randomInt(100000,1000000)); } // 6 digits
+
 // ---------- security ----------
 function hashPass(password, salt) {
   const s = salt || crypto.randomBytes(16).toString('hex');
@@ -118,6 +153,44 @@ async function handle(req, res) {
     const u = db.findUser(email);
     if (!u || !verifyPass(b.password, u.salt, u.passHash)) return json(res, 401, { error: 'Неверный email или пароль' });
     const token = makeToken(); sessions.set(token, email);
+    return json(res, 200, { token, user: db.publicUser(u) });
+  }
+
+  if (p === '/api/otp/request' && req.method === 'POST') {
+    const b = JSON.parse(await readBody(req) || '{}');
+    const phone = String(b.phone || '').replace(/[^\d+]/g, '');
+    if (!/^\+?\d{8,15}$/.test(phone)) return json(res, 400, { error: 'Некорректный номер телефона' });
+    const now = Date.now();
+    const rec = otpStore.get(phone);
+    if (rec && now - rec.lastSentAt < OTP_COOLDOWN_MS) {
+      return json(res, 429, { error: 'Подождите минуту перед повторной отправкой' });
+    }
+    const code = makeOtp();
+    otpStore.set(phone, { code, expiresAt: now + OTP_TTL_MS, lastSentAt: now });
+    try {
+      await sendSmsTextbee(phone, 'Ваш код входа в LAIKGEMS: ' + code + '. Действует 10 минут.');
+      // optionally keep an eye on rate limits
+      return json(res, 200, { ok: true, debug: TEXTBEE_API_KEY ? undefined : 'no-textbee-key' });
+    } catch (e) {
+      return json(res, 502, { error: 'SMS не отправлено: ' + e.message });
+    }
+  }
+
+  if (p === '/api/otp/verify' && req.method === 'POST') {
+    const b = JSON.parse(await readBody(req) || '{}');
+    const phone = String(b.phone || '').replace(/[^\d+]/g, '');
+    const code = String(b.code || '').trim();
+    const rec = otpStore.get(phone);
+    if (!rec) return json(res, 400, { error: 'Код не запрашивался. Нажмите «Отправить код»' });
+    if (Date.now() > rec.expiresAt) return json(res, 400, { error: 'Код истёк. Запросите новый' });
+    if (rec.code !== code) return json(res, 401, { error: 'Неверный код' });
+    otpStore.delete(phone);
+    // find existing user by phone or create one
+    let u = db.findUserByPhone(phone);
+    if (!u) {
+      u = db.upsertUser({ name: 'Гость '+phone, phone: phone, created: Date.now() });
+    }
+    const token = makeToken(); sessions.set(token, u.phone || u.email);
     return json(res, 200, { token, user: db.publicUser(u) });
   }
 

@@ -465,6 +465,13 @@
     <div style="display:flex;align-items:center;gap:10px;margin:6px 0;color:var(--text2);font-size:12px"><span style="flex:1;height:1px;background:var(--line)"></span>или<span style="flex:1;height:1px;background:var(--line)"></span></div>
     <div style="width:100%;display:flex;justify-content:center" id="googleBtn"></div>
     <button class="g-btn anon" onclick="anonLogin()">▶ Войти без аккаунта</button>
+    <div style="display:flex;align-items:center;gap:10px;margin:6px 0;color:var(--text2);font-size:12px"><span style="flex:1;height:1px;background:var(--line)"></span>или по телефону<span style="flex:1;height:1px;background:var(--line)"></span></div>
+    <input class="lf-in" id="phoneInput" type="tel" placeholder="Номер телефона: +7 900 123-45-67" autocomplete="tel" inputmode="tel">
+    <button class="g-btn" style="background:var(--panel2);color:var(--text)" onclick="requestPhoneOtp()">Отправить SMS-код</button>
+    <div id="phoneOtpRow" style="display:none;flex-direction:column;gap:8px;width:100%">
+      <input class="lf-in" id="otpInput" type="text" inputmode="numeric" placeholder="Код из SMS" maxlength="6">
+      <button class="g-btn" onclick="verifyPhoneOtp()">Войти по коду</button>
+    </div>
   </div>
   <div class="hint">Аккаунт сохраняется в этом браузере (localStorage). Логин и пароль никуда не отправляются. «Без аккаунта» — быстрый вход гостем.</div>
 </div>
@@ -2462,6 +2469,32 @@ function handleGoogleCredential(resp){
 }
 // init Google button once DOM is ready (on login screen)
 if(document.readyState==='complete'){renderGoogleButton()}else{window.addEventListener('load',renderGoogleButton)}
+
+// ============ PHONE LOGIN (SMS OTP via server → TextBee) ============
+function phoneEndpoints(){ return serverEnabled()? (API_ORIGIN + '/api/otp') : null; }
+function requestPhoneOtp(){
+  const inp=document.getElementById('phoneInput');
+  const phone=inp?inp.value.trim():'';
+  if(!phone){toast('Введите номер телефона');return}
+  if(!serverEnabled()){toast('Вход по телефону работает через сервер LAIKGEMS. Подключите сервер (neon_server) или запустите его.');return}
+  const btn=event&&event.target?event.target:null;
+  if(btn){btn.disabled=true;btn.textContent='Отправляем…'}
+  fetch(API_ORIGIN+'/api/otp/request',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({phone})})
+    .then(async r=>{const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||('HTTP '+r.status));toast('SMS-код отправлен на '+phone);var row=document.getElementById('phoneOtpRow');if(row){row.style.display='flex'}var c=document.getElementById('otpInput');if(c)c.focus();})
+    .catch(e=>toast(e.message))
+    .finally(()=>{if(btn){btn.disabled=false;btn.textContent='Отправить SMS-код'}});
+}
+function verifyPhoneOtp(){
+  const phone=(document.getElementById('phoneInput')||{}).value?document.getElementById('phoneInput').value.trim():'';
+  const code=(document.getElementById('otpInput')||{}).value?document.getElementById('otpInput').value.trim():'';
+  if(!phone||!code){toast('Введите номер и код');return}
+  if(!serverEnabled()){toast('Сервер не подключён');return}
+  fetch(API_ORIGIN+'/api/otp/verify',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({phone,code})})
+    .then(async r=>{const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||('HTTP '+r.status));serverToken=j.token;try{localStorage.setItem('neon_token',serverToken)}catch(e){}
+      currentUser=Object.assign({},j.user,{provider:'phone'});try{localStorage.setItem('neon_user',JSON.stringify(currentUser))}catch(e){}
+      finishLogin();toast('Вошли по номеру: '+(j.user.name||phone));serverRefresh();})
+    .catch(e=>toast(e.message));
+}
 </script>
 </body>
 </html>

@@ -58,7 +58,20 @@ function findUser(email) {
   return data.users[e] || null;
 }
 
+function normPhone(p){ return String(p||'').replace(/[^\d+]/g,''); }
+function phoneKey(p){ return 'phone:' + normPhone(p); }
+
+function findUserByPhone(phone) {
+  const k = phoneKey(phone);
+  return data.users[k] || null;
+}
+
 function upsertUser(rec) {
+  if (rec.phone) {
+    const k = phoneKey(rec.phone);
+    data.users[k] = Object.assign({}, rec, { phone: normPhone(rec.phone) });
+    return data.users[k];
+  }
   const e = String(rec.email || '').toLowerCase();
   data.users[e] = Object.assign({}, rec, { email: e });
   return data.users[e];
@@ -66,8 +79,9 @@ function upsertUser(rec) {
 
 function publicUser(u) {
   return {
-    email: u.email,
-    name: u.name || u.email,
+    email: u.email || (u.phone ? ('phone:'+u.phone) : ''),
+    phone: u.phone || '',
+    name: u.name || u.email || (u.phone ? u.phone : ''),
     user: u.user || '',
     bio: u.bio || '',
     pic: u.pic || '',
@@ -135,6 +149,7 @@ module.exports = {
   load,
   persist,
   findUser,
+  findUserByPhone,
   upsertUser,
   publicUser,
   allPublicUsers,
