@@ -2466,14 +2466,20 @@ function saveProfile(){
 
 // ============ INIT ============
 function seedRegisteredUsers(){
-  // Гарантирует, что Natalya (@galkina) — постоянный зарегистрированный пользователь.
+  // Гарантирует постоянных зарегистрированных пользователей LAIKGEMS:
+  // Natalya (@galkina) и официальный аккаунт LAIKGEMS (@laikgems).
   try{
     const users=getUsers();
-    const em='natalagalkina11@gmail.com';
-    if(!users[em]){
-      users[em]={name:'Natalya',email:em,user:'galkina',bio:'',pic:'',pass:hashPass('galkina123'),created:Date.now(),status:'online'};
-      saveUser(em,users[em]);
-    }
+    const seed=[
+      {name:'Natalya',email:'natalagalkina11@gmail.com',user:'galkina',bio:'',pic:''},
+      {name:'LAIKGEMS',email:'laikgems@messenger.app',user:'laikgems',bio:'Официальный канал LAIKGEMS',pic:''}
+    ];
+    seed.forEach(s=>{
+      if(!users[s.email]){
+        saveUser(s.email,{name:s.name,email:s.email,user:s.user,bio:s.bio,pic:s.pic,pass:hashPass('seed'+s.user),created:Date.now(),status:'online'});
+      }
+    });
+    // show LAIKGEMS as a seeded chat row so it feels like a working contact
   }catch(e){}
 }
 function tick(){const d=new Date();document.getElementById('sbTime').textContent=d.getHours()+':'+String(d.getMinutes()).padStart(2,'0')}
