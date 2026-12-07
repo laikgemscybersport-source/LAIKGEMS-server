@@ -1876,7 +1876,12 @@ const serverEnabled=()=>!!API_ORIGIN;
 
 async function apiFetch(path,opts){
   if(!serverEnabled())throw new Error('server off');
-  const r=await fetch(API_ORIGIN+path,Object.assign({headers:serverAuthHdr(),method:'GET'},opts||{}));
+  const hdrs=serverAuthHdr();
+    // localtunnel-style gatekeepers return a 5xx "checkpoint" page for browsers.
+    // This header tells such tunnel proxies to pass the request straight through
+    // to our backend. Harmless for regular servers.
+    hdrs['bypass-tunnel-reminder']='1';
+    const r=await fetch(API_ORIGIN+path,Object.assign({headers:hdrs,method:'GET'},opts||{}));
   if(r.status===401){ if(serverToken){/* maybe expired */} }
   const ct=r.headers.get('content-type')||'';
   if(/json/i.test(ct)){const j=await r.json();if(!r.ok)throw new Error(j.error||'API '+r.status);return j}
