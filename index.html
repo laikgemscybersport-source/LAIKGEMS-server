@@ -1821,7 +1821,7 @@ function updateNotifUI(){
   if(!notifOn){s.textContent='выкл'}
   else if(perm==='default'){s.textContent='нажмите для доступа'}
   else if(perm==='granted'){s.textContent='включены ✓'}
-  else{s.textContent='заблокированы в браузере'}
+  else{s.textContent='⚠ разрешите в настройках сайта'}
 }
 function toggleNotifs(btn){
   // Never block the tap on a "not supported" gate: always attempt. On HTTPS this works;
@@ -1836,7 +1836,13 @@ function toggleNotifs(btn){
     return;
   }
   if(perm==='denied'){
-    toast('Уведомления заблокированы в браузере. Android: меню ⋮ → Настройки сайта → Уведомления → Разрешить.');
+    // Android/desktop: browser fixed the permission to blocked; only the site settings can re-enable.
+    const isAndroid=/Android/i.test(navigator.userAgent||'');
+    toast((isAndroid?'Android: меню ⋮ (3 точки) → «Настройки сайта» → «Уведомления» → «Разрешить». После этого вернитесь и нажмите переключатель снова.':'Уведомления заблокированы в браузере. Откройте настройки сайта (значок замка/щита → Уведомления → Разрешить), затем нажмите переключатель снова.'));
+    // Some browsers allow one more prompt; if not, the toast above guides to site settings.
+    if(window.Notification&&window.Notification.requestPermission){
+      try{ window.Notification.requestPermission().then(p=>{ if(p==='granted'){notifOn=true;saveNotifPref();} updateNotifUI(); }); }catch(e){}
+    }
     updateNotifUI();return;
   }
   if(!window.isSecureContext){
