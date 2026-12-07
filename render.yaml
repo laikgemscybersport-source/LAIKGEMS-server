@@ -1,0 +1,14 @@
+# Render Blueprint — деплой LAIKGEMS-сервера в один клик.
+# При деплое задайте env TEXTBEE_API_KEY (ваш TextBee-ключ) в панели Render,
+# НЕ в этом файле.
+services:
+  - type: web
+    name: laikgems-server
+    runtime: node
+    plan: free
+    buildCommand: ""
+    startCommand: node server.js
+    healthCheckPath: /api/users
+    envVars:
+      - key: TEXTBEE_API_KEY
+        sync: false   # значение введётся вручную при первом деплое (не коммитится)
